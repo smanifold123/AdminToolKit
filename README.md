@@ -14,13 +14,16 @@ Industrial dark UI with light/dark theme switching. Three ribbon tabs. 57 built-
 - **Active Directory tab** — user/group/computer management and reporting tools
 - **Theme switching** — light and dark themes switchable at runtime via File menu
 - **Script output panel** — colour-coded, auto-scrolling console with Save Output and Copy to Clipboard
-- **Parameterised scripts** — buttons that need input prompt the user before running
+- **Parameterised scripts** — buttons that need input prompt the user, and reject values that are not valid
 - **Remote credentials** — optional alternate credential support for non-domain remote machines
 - **SCCM Remote Control** — one-click Remote Control viewer (CmRcViewer.exe) for the target PC via SCCM/ConfigMgr
 - **Remote Desktop (RDP)** — launch an RDP session to the target PC with optional credential pass-through via Windows Credential Manager
 - **Multiple remote targets** — run any remote script against a comma-separated list of PCs in one click
-- **Saved target profiles** — save and reload frequently-used hostnames and credentials across sessions
-- **Script timeout & cancel** — configurable timeout (default 30s) with a Cancel button to stop hung scripts
+- **Saved target profiles** — save and reload computer names, domains and usernames (never passwords)
+- **Live progress** — output appears as the script runs, with a running clock. Delete Old Users shows a count and a progress bar
+- **Timeout and cancel** — a time limit per script and per PC, and a Cancel button on every tab
+- **Preview and confirm** — Delete Old Users lists what it would delete first; destructive scripts ask before running
+- **Tamper-evident audit log** — hash-chained, copied to the Windows event log, checked at every start
 - **Output search/filter** — real-time filter box above the console to search long output
 - **HTML export** — save colour-coded output as an HTML file for sharing and reporting
 
@@ -30,7 +33,7 @@ Industrial dark UI with light/dark theme switching. Three ribbon tabs. 57 built-
 
 | Requirement               | Version / Notes                                    |
 |---------------------------|----------------------------------------------------|
-| Windows OS                | Windows 10 / Windows 11 / Windows Server 2016+     |
+| Windows OS                | 64-bit Windows 10 / 11 / Server 2016+              |
 | .NET Framework            | 4.8 (pre-installed on Win10 1903+)                 |
 | Windows PowerShell        | 5.1 (pre-installed on all modern Windows)          |
 | Visual Studio             | 2019 or 2022 (Community edition is fine)           |
@@ -105,7 +108,7 @@ The app requests elevation via UAC — required for security event log access, s
                        ▼
 ┌─────────────────────────────────────────────────────────────┐
 │                   PowerShellRunner                          │  ← Execution engine
-│   RunLocalAsync()  /  RunRemoteAsync()                      │
+│   RunAsync(): validate, log START, run, log END             │
 │   All output collected post-Invoke, delivered in one batch  │
 └──────────────────────┬──────────────────────────────────────┘
                        │
@@ -122,6 +125,8 @@ The app requests elevation via UAC — required for security event log access, s
 |------|---------|
 | `Helpers/ScriptRegistry.cs` | **Central script catalogue** — add new scripts here |
 | `Helpers/PowerShellRunner.cs` | Executes scripts locally or via WinRM |
+| `Helpers/AuditLogger.cs` | Hash-chained audit log and its verifier |
+| `ViewModels/ScriptLauncher.cs` | Prompt, confirm or preview, run, show results |
 | `Helpers/OutputLine.cs` | Typed output lines with colour metadata |
 | `Helpers/ThemeManager.cs` | Runtime light/dark theme switching |
 | `Models/ScriptDefinition.cs` | Describes a script (name, path, parameters, flags) |
@@ -149,7 +154,9 @@ new ScriptDefinition
     Parameters  = new Dictionary<string, string>
     {
         { "ComputerName", "Enter computer name" }
-    }
+    },
+    ModifiesSystem = true,                    // blocked if the audit log cannot be written
+    ConfirmMessage = "What this will change." // asks before running
 }
 ```
 
@@ -167,14 +174,14 @@ new ScriptDefinition
 
 ### Step 3 — Create the `.ps1` file
 
-Drop your script at `Scripts\Local\My-Script.ps1`. Parameters declared in `ScriptRegistry.cs` are injected as PowerShell variables automatically:
+Drop your script at `Scripts\Local\My-Script.ps1`. Parameters declared in `ScriptRegistry.cs` are set as PowerShell variables automatically:
 
 ```powershell
-# $ComputerName is available here — injected by the runner
-Write-Host "Running on: $ComputerName"
+# $ComputerName is available here — set by the runner
+Write-Output "Running on: $ComputerName"
 ```
 
-> **Important:** All scripts must use `Write-Output` only. Never use `Format-Table` or `Format-List` — these produce `FormatEntryData` objects that display as type names in the output panel. For remote scripts (inside `Invoke-Command` scriptblocks), `Write-Host` sends output to the remote console and is never returned to the caller — use `Write-Output` exclusively.
+> **Important:** All scripts must use `Write-Output` only. Report every failure with `Write-Error`: that is what marks the run as failed. Never use `Format-Table` or `Format-List` — these produce `FormatEntryData` objects that display as type names in the output panel. For remote scripts (inside `Invoke-Command` scriptblocks), `Write-Host` sends output to the remote console and is never returned to the caller — use `Write-Output` exclusively.
 
 ---
 
@@ -186,16 +193,15 @@ WinRM must be enabled on each target machine before remote scripts will work.
 
 ```powershell
 Enable-PSRemoting -Force
-Set-Item WSMan:\localhost\Client\TrustedHosts -Value "*" -Force
 ```
 
 **On your admin PC:**
 
 ```powershell
-Set-Item WSMan:\localhost\Client\TrustedHosts -Value "*" -Force
+Set-Item WSMan:\localhost\Client\TrustedHosts -Value "PC01,PC02" -Force   # name your PCs; avoid *
 ```
 
-Use **alternate credentials** in the Remote Host dialog for non-domain machines.
+Use **Alternate credentials** in the Remote bar for non-domain machines.
 
 ---
 
@@ -231,10 +237,10 @@ Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0
 | Button | Parameters | Description |
 |--------|-----------|-------------|
 | Flush DNS | — | Flush the local DNS resolver cache |
-| Clear Temp | — | Report disk space usage across Temp, caches, SoftwareDistribution, browser caches, CCM cache, and Recycle Bin |
+| Clear Temp | — | Delete temp files, Windows Update downloads, browser caches, old SCCM cache content and the Recycle Bin |
 | Restart Spooler | — | Stop and restart the Print Spooler service to fix stuck print jobs |
 | Intune Sync | — | Trigger an Intune policy sync via the PushLaunch scheduled task |
-| Delete Old Users | Days threshold | Delete local user profiles (and registry entries) not used in N days |
+| Delete Old Users | Days (7 or more) | Preview, then delete local user profiles not used in N days |
 | Add Printer | Printer IP/hostname, Display name | Add a network printer via TCP/IP port using Microsoft IPP Class Driver |
 | Health Check | — | Run `sfc /scannow` to verify and repair protected Windows system files |
 | Remove Office | — | Remove all versions of Microsoft Office, Visio, and Project (C2R, MSI, SaRA fallback, registry/file cleanup) |
@@ -259,10 +265,10 @@ Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0
 | Button | Description |
 |--------|-------------|
 | Repair Windows | Run `DISM /Online /Cleanup-Image /RestoreHealth` to repair the Windows image |
-| Fix WMI | Rebuild the WMI repository — stops service, clears repo, re-registers all DLLs and recompiles MOF files |
+| Fix WMI | Check the WMI repository, and only if it is damaged salvage it, then reset it |
 | Reset File Ext | Clear user-set file associations from the registry and restart Explorer |
 | Fix Win Update | Reset Windows Update components — renames SoftwareDistribution and Catroot2 folders, restarts services |
-| Clean SCCM | Remove the SCCM/ConfigMgr client — stops services, removes WMI namespaces, registry keys, and all folders |
+| Clean SCCM | Run the SCCM client uninstaller, then remove what is left behind |
 
 #### Tools
 
@@ -279,14 +285,15 @@ Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0
 >
 > **Multiple targets:** expand the "Multiple targets" section in the Remote Target Bar and enter a comma-separated list of hostnames to run a script against all of them sequentially.
 >
-> **Saved profiles:** click 💾 to save the current hostname and credentials as a profile, then select it from the dropdown on future sessions.
+> **Saved profiles:** click 💾 to save the current computer name, domain and username as a profile (not the password), then select it from the dropdown on future sessions.
 >
-> **Cancel:** a Cancel button appears while a script is running. Scripts also time out automatically after the configured timeout (default: 30 seconds).
+> **Cancel:** a Cancel button appears while a script is running. Quick scripts stop after the default timeout per PC (60 seconds, set under **Multiple targets / timeout**). Slow scripts such as DISM and Office removal have their own longer limit.
 
 #### Remote System
 
 | Button | Description |
 |--------|-------------|
+| Software | Installed applications on the remote PC |
 | System Info | Hardware and OS info from the remote PC |
 | Disk Usage | Drive space on the remote PC |
 | Running Processes | Top CPU-consuming processes on the remote PC |
@@ -295,12 +302,12 @@ Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0
 
 | Button | Parameters | Description |
 |--------|-----------|-------------|
-| Restart PC | — | Gracefully restart the remote computer |
+| Restart PC | — | Restart the remote computer after a 10 second warning |
 | Flush DNS | — | Flush DNS cache on the remote PC |
 | Install Updates | — | Trigger Windows Update scan and install (requires PSWindowsUpdate on target) |
 | Intune Sync | — | Trigger Intune policy sync via PushLaunch on the remote PC |
-| Clear Temp | — | Report disk space usage of temp/cache locations on the remote PC |
-| Delete Old Users | Days threshold | Delete old user profiles (and registry entries) on the remote PC |
+| Clear Temp | — | Delete temp files, Windows Update downloads, browser caches and old SCCM cache content |
+| Delete Old Users | Days (7 or more) | Preview, then delete user profiles not used in N days on the remote PC |
 | Add Printer | Printer IP/hostname, Display name | Add a network printer on the remote PC |
 | Remove Office | — | Remove all versions of Microsoft Office, Visio, and Project from the remote PC (C2R and MSI; SaRA not available remotely) |
 
@@ -309,7 +316,7 @@ Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0
 | Button | Description |
 |--------|-------------|
 | Repair Windows | Run DISM RestoreHealth on the remote PC |
-| Fix WMI | Rebuild the WMI repository on the remote PC |
+| Fix WMI | Check, salvage or reset the WMI repository on the remote PC |
 | Reset File Ext | Reset default file associations on the remote PC |
 | Fix Win Update | Reset Windows Update components on the remote PC |
 | Clean SCCM | Remove the SCCM/ConfigMgr client from the remote PC |
@@ -326,7 +333,7 @@ Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0
 | Button | Description |
 |--------|-------------|
 | Remote Control | Launch the SCCM Remote Control viewer (CmRcViewer.exe) for the target PC. Connects without any interactive prompts. Path resolved from registry with hard-coded fallback. Requires CmRcViewer.exe at `C:\Program Files (x86)\Microsoft Configuration Manager\AdminConsole\bin\i386\`. |
-| Remote Desktop | Open an RDP session (`mstsc.exe`) to the target PC. If alternate credentials are configured, they are temporarily saved to Windows Credential Manager via `cmdkey` and auto-removed after 15 seconds. |
+| Remote Desktop | Open an RDP session (`mstsc.exe`) to the target PC. If alternate credentials are configured, they are saved to Windows Credential Manager for this sign-in session and removed after 30 seconds, or when the app closes. |
 
 #### Tools
 
@@ -345,7 +352,7 @@ Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0
 |--------|-----------|-------------|
 | Get User Info | Username | Full AD details for a user account |
 | Unlock Account | Username | Unlock a locked-out AD user account |
-| Reset Password | Username, New password | Reset a user's password and force change at next logon |
+| Reset Password | Username, New password (masked, typed twice) | Reset a user's password and force change at next logon |
 | Disable Account | Username | Disable an AD user account (e.g. for leavers) |
 | Locked Out Users | — | All currently locked-out user accounts in AD |
 
@@ -356,7 +363,7 @@ Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0
 | Group Members | Group name | All members of an AD security group |
 | User Groups | Username | All AD groups a user belongs to |
 | Add to Group | Username, Group name | Add a user to a security group |
-| Clone User | Source username, Target username | Copy all group memberships from source user to target user |
+| Clone User | Source username, Target username | Copy group memberships from source user to target user, except privileged admin groups |
 
 #### Computer Management
 
@@ -411,8 +418,8 @@ The preference is saved across sessions.
 
 - The app requests **administrator elevation** via the app manifest.
 - Execution policy is set to **Bypass** for the current process only — not system-wide.
-- Credentials entered in the Remote dialog are held **in memory only** — never written to disk.
-- The AD Reset Password script stores the password as a `SecureString` before calling `Set-ADAccountPassword`.
+- Passwords are cleared after each run and never saved in profiles. See [SECURITY.md](SECURITY.md) for Remote Desktop.
+- The app has not been reviewed by an independent security team. See [SECURITY.md](SECURITY.md).
 - The Local Admins script uses ADSI (`WinNT://./Administrators`) for compatibility with all Windows versions.
 - Repair Windows, Fix WMI, Clean SCCM, and Delete Old Users all require the app to be run as Administrator.
 
@@ -427,14 +434,18 @@ The preference is saved across sessions.
 | `WinRM cannot complete the operation` | Add target IP/hostname to TrustedHosts list |
 | Security event log empty or access denied | Run AdminToolKit as Administrator |
 | Fluent.Ribbon missing on build | Keep the `packages\` folder next to the solution and restore NuGet |
-| Output shows `FormatEntryData` type names | Script is using `Format-Table` or `Write-Output` — change to `Write-Host` |
+| Output shows `FormatEntryData` type names | Script is using `Format-Table` or `Format-List`. Use `Write-Output` with `-f` instead |
+| "Alternate credentials is ticked, but…" | The password is cleared after every run. Type it again, or untick the box |
+| "Windows already has a saved RDP credential" | Run the `cmdkey /delete:` command shown, then try again |
+| "The audit log could not be written, so this script was blocked" | Check free disk space and permissions on `C:\ProgramData\AdminToolKit` |
+| A script timed out | Raise the default timeout under **Multiple targets / timeout** |
 | App does not request admin elevation | Check that `app.manifest` is referenced in project properties |
 | Delete Old Users or Export scripts prompt for input | Expected — enter the requested value and click OK |
 | Remote scripts fail immediately | Enter hostname in Remote Target Bar and click Connect first |
 | Add Printer fails | Check the printer is reachable on the network; run as Administrator |
 | Export CSV has spaces in filename | Group/OU names with spaces are automatically converted to underscores in the filename |
 | Remote Control `0xc000007b` error | Visual C++ 2013 x86 runtime is missing or the wrong bitness (64-bit). The AdminToolKit installer installs `vcredist_x86.exe` automatically. Reinstall AdminToolKit or run `vcredist_x86.exe` manually from https://aka.ms/highdpimfc2013x86enu |
-| Remote Control button does nothing or errors | Ensure CmRcViewer.exe is present at `C:\Program Files (x86)\Microsoft Configuration Manager\AdminConsole\bin\i386\`. The installer offers to copy it from the bundled CmRcViewer folder. |
+| Remote Control button does nothing or errors | Ensure CmRcViewer.exe is present at `C:\Program Files (x86)\Microsoft Configuration Manager\AdminConsole\bin\i386\`. The installer adds it if it was bundled at build time. |
 | Remote Control connects to wrong machine | Check the hostname in the Remote Target Bar is correct — CmRcViewer uses the hostname directly without further prompts. |
 
 ---
@@ -463,6 +474,8 @@ AdminToolKit is licensed under the **Microsoft Public License (MS-PL)**.
 See [LICENSE.txt](LICENSE.txt) for the full license text.
 
 Key points:
+- Free to use, modify, and distribute for any purpose
+- Derivative works may be distributed under a compatible license
 - No warranty is provided — you use the software at your own risk
 - Attribution required if redistributing: *"Based on AdminToolKit"*
 - The AdminToolKit name and logo may not be used to endorse modified versions

@@ -63,6 +63,7 @@ AdminToolKit/
     ├── Models/
     │   ├── ScriptDefinition.cs      # Describes a script (name, path, params, flags)
     │   ├── ScriptResult.cs          # Result returned after script execution
+    │   ├── HealthReport.cs          # Health Dashboard results for one PC
     │   ├── RemoteTarget.cs          # Holds hostname, username, domain
     │   └── ScriptCategory.cs        # Enum: Local, Remote, ActiveDirectory
     ├── ViewModels/
@@ -75,6 +76,7 @@ AdminToolKit/
     │   ├── MainWindow.xaml.cs       # Button click handlers, theme, dialogs
     │   ├── Controls/
     │   │   ├── ScriptOutputPanel    # Colour-coded, auto-scrolling output console
+    │   │   ├── HealthDashboardPanel # Health Dashboard tiles and table
     │   │   └── RemoteTargetBar      # Hostname input + Connect button + status dot
     │   └── Dialogs/
     │       ├── ParameterInputDialog # Prompt for script parameters
@@ -262,31 +264,34 @@ Write-Output "  -- SECTION TITLE ------------------------------------------"
 
 ### Error handling
 
-Always wrap the main logic in `try/catch` and output errors via `Write-Output`:
+Report every failure with `Write-Error`. That is what marks the run as FAILURE on screen and in the
+audit log. A failure printed with `Write-Output` is recorded as SUCCESS.
 
 ```powershell
 try {
-    # main logic
+    # ... do work, with -ErrorAction Stop on commands that matter ...
     Write-Output "  Operation completed."
 } catch {
-    Write-Output "  ERROR: $($_.Exception.Message)"
+    Write-Error $_.Exception.Message
 }
 ```
 
-### Success/failure indicators
-
-End scripts with a clear result line:
+For long loops, report progress before each item. It updates the status bar and progress bar and is not
+printed. It works from inside `Invoke-Command` too:
 
 ```powershell
-Write-Output "  Operation completed successfully."
-# or
-Write-Output "  ERROR: could not connect to $TargetHost"
+[PSCustomObject]@{ AtkDone = $done; AtkTotal = $total; AtkStatus = "Deleting profile 3 of 20: bob.smith" }
 ```
+
+Pipe long-running programs straight to output. Storing the result in a variable first hides it until the end.
+
+After a native program such as DISM, check `$LASTEXITCODE` and call `Write-Error` if it failed.
+Use `-ErrorAction SilentlyContinue` where an error is expected and does not matter.
 
 ### Parameters
 
-Parameters declared in `ScriptRegistry.cs` are injected as PowerShell variables
-at the top of the script by `PowerShellRunner.InjectParameters()`:
+Parameters declared in `ScriptRegistry.cs` are set as PowerShell variables
+by `PowerShellRunner` before the script starts. Values are never pasted into script text:
 
 ```csharp
 // In ScriptRegistry.cs:
@@ -298,11 +303,24 @@ Parameters = new Dictionary<string, string>
 
 ```powershell
 # In the .ps1 file — $Username is available automatically:
-if (-not $Username) { Write-Output "  No username provided."; return }
+if (-not $Username) { Write-Error "No username provided."; return }
 Write-Output "  Processing: $Username"
 ```
 
-Do not add `param()` blocks — parameter injection prepends variable assignments
+Add a rule when plain required text is not enough, and mark scripts that change something:
+
+```csharp
+Rules = new Dictionary<string, ParameterRule>
+{
+    { "days",     new ParameterRule { Kind = ParameterKind.WholeNumber, Minimum = 7, Maximum = 3650 } },
+    { "password", new ParameterRule { Kind = ParameterKind.Secret } }     // masked, SecureString, never logged
+},
+ModifiesSystem  = true,      // blocked if the audit log cannot be written
+ConfirmMessage  = "...",     // asks before running
+TimeoutSeconds  = 1800,      // for slow scripts
+```
+
+Do not add `param()` blocks — the runner has already set the variables
 as plain PowerShell statements before your script text.
 
 ---
@@ -333,7 +351,7 @@ Invoke-Command -ComputerName $TargetHost @__credParams -ScriptBlock {
 }
 ```
 
-`$__cred` and `$TargetHost` are injected automatically by `PowerShellRunner`
+`$__cred` and `$TargetHost` are set automatically by `PowerShellRunner`
 before execution. Do not declare them yourself.
 
 ### Write-Output inside Invoke-Command — critical

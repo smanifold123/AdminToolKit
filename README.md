@@ -3,7 +3,7 @@
 **A WPF + Fluent.Ribbon PowerShell administration suite for Windows sysadmins.**
 
 Built with .NET Framework 4.8, Windows PowerShell 5.1, and Fluent.Ribbon 9.x.
-Industrial dark UI with light/dark theme switching. Three ribbon tabs. 57 built-in scripts. Easy to extend.
+Industrial dark UI with light/dark theme switching. Four ribbon tabs. 58 built-in scripts. Easy to extend.
 
 ---
 
@@ -12,6 +12,8 @@ Industrial dark UI with light/dark theme switching. Three ribbon tabs. 57 built-
 - **Local PC tab** — system info, maintenance, network diagnostics, security auditing, and repair tools
 - **Remote PC tab** — run the same maintenance and fix scripts against any WinRM-enabled machine
 - **Active Directory tab** — user/group/computer management and reporting tools
+- **Links tab** — one-click access to Microsoft 365, hardware, printer and remote support portals
+- **Health Dashboard** — BitLocker, Defender, updates, disks, uptime and certificates for one or many PCs, worst first
 - **Theme switching** — light and dark themes switchable at runtime via File menu
 - **Script output panel** — colour-coded, auto-scrolling console with Save Output and Copy to Clipboard
 - **Parameterised scripts** — buttons that need input prompt the user, and reject values that are not valid
@@ -96,7 +98,7 @@ The app requests elevation via UAC — required for security event log access, s
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                      MainWindow.xaml                        │  ← Fluent Ribbon UI
-│   Tab 1: Local PC  │  Tab 2: Remote PC  │  Tab 3: AD        │
+│   Tab 1: Local PC  │  Tab 2: Remote PC  │  Tab 3: AD, 4: Links│
 └──────────────────────┬──────────────────────────────────────┘
                        │ button click → script name (Tag)
                        ▼
@@ -129,6 +131,8 @@ The app requests elevation via UAC — required for security event log access, s
 | `ViewModels/ScriptLauncher.cs` | Prompt, confirm or preview, run, show results |
 | `Helpers/OutputLine.cs` | Typed output lines with colour metadata |
 | `Helpers/ThemeManager.cs` | Runtime light/dark theme switching |
+| `Models/HealthReport.cs` | Health Dashboard results for one PC |
+| `Views/Controls/HealthDashboardPanel.xaml` | Health Dashboard tiles and table |
 | `Models/ScriptDefinition.cs` | Describes a script (name, path, parameters, flags) |
 | `Views/MainWindow.xaml` | Ribbon layout (tabs, groups, buttons) |
 | `Views/Controls/RemoteTargetBar.xaml` | Hostname input and connection status bar |
@@ -242,7 +246,7 @@ Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0
 | Intune Sync | — | Trigger an Intune policy sync via the PushLaunch scheduled task |
 | Delete Old Users | Days (7 or more) | Preview, then delete local user profiles not used in N days |
 | Add Printer | Printer IP/hostname, Display name | Add a network printer via TCP/IP port using Microsoft IPP Class Driver |
-| Health Check | — | Run `sfc /scannow` to verify and repair protected Windows system files |
+| SFC Scan | — | Run `sfc /scannow` to verify and repair protected Windows system files |
 | Remove Office | — | Remove all versions of Microsoft Office, Visio, and Project (C2R, MSI, SaRA fallback, registry/file cleanup) |
 
 #### Network
@@ -293,10 +297,20 @@ Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0
 
 | Button | Description |
 |--------|-------------|
+| Health Dashboard | Eight read-only health checks on one or more PCs, shown as tiles or a table |
 | Software | Installed applications on the remote PC |
 | System Info | Hardware and OS info from the remote PC |
 | Disk Usage | Drive space on the remote PC |
 | Running Processes | Top CPU-consuming processes on the remote PC |
+
+##### Health Dashboard
+
+Enter one PC, or a list under **Multiple targets**, then click **Health Dashboard**. Results are sorted worst first.
+
+- **Action** and **Watch** depend on the limits at the top of `Scripts\Remote\Get-RemoteHealth.ps1`. Edit them there; no rebuild is needed. The file needs Administrator rights to change, and reinstalling resets it.
+- **Unknown** means that check could not be read, for example when another antivirus is in use.
+- **Unreachable** and **Not checked** say nothing about the PC's health.
+- **Pending reboot** leaves out pending file renames, because many healthy PCs always have some.
 
 #### Remote Maintenance
 
@@ -387,6 +401,19 @@ Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0
 |--------|-------------|
 | Clear Output | Clear the output console |
 | Copy to Clipboard | Copy all current output text to the Windows clipboard |
+
+---
+
+### 🔗 Links Tab
+
+| Group | Links |
+|-------|-------|
+| Microsoft 365 | M365 Admin, Entra, PIM, Intune, Exchange, Teams, Security, Purview, Azure |
+| Hardware | HP Support, Lenovo Support, Dell TechDirect |
+| Printer Management | Lexmark Cloud |
+| Remote Support | TeamViewer |
+
+Links open in the default browser through Windows Explorer. To add one, copy a button in the **Links** tab of `MainWindow.xaml` and set `Tag` to its `https://` address. This repository is public, so do not add internal addresses.
 
 ---
 

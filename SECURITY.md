@@ -13,7 +13,8 @@ Treat this document as input to your own review.
 
 | Version | Supported |
 |---------|-----------|
-| 1.14    | Yes |
+| 1.20    | Yes |
+| 1.14    | Yes. Upgrade when you can |
 | 1.13 and earlier | No. Do not use: see [Fixed in v1.14](#fixed-in-v114) |
 
 If you used alternate credentials with Remote Desktop in v1.13 or earlier, the password may still
@@ -60,6 +61,18 @@ run it can use every button: there are no roles yet.
   credential you saved yourself is never overwritten.
 - Saved target profiles hold computer name, domain and username. They never hold a password.
 - Passwords exist briefly as plain text in memory while WPF and PowerShell handle them.
+
+### Health Dashboard
+
+Read-only. Each run is written to the audit log like any other script. It reads the types of BitLocker
+protector on the system drive, and never returns the recovery password. The HTML export lists weaknesses
+by PC name, so store it as you would a vulnerability report.
+
+### Links
+
+The Links tab opens fixed `https` addresses from `MainWindow.xaml` and adds nothing to them. They open
+through Windows Explorer, so the browser does not start elevated. If you elevate with a separate admin
+account, check which account's browser opens. Opening a link is not written to the audit log.
 
 ### Execution policy
 

@@ -1,8 +1,67 @@
 # Changelog
 
-All notable changes to AdminToolKit, newest first. Current release: **1.14**.
+All notable changes to AdminToolKit, newest first. Current release: **1.20**.
 
 Entries for 1.12 and earlier keep their original text.
+
+## 1.20 — Links tab and Health Dashboard
+
+- **Date:** December 2026
+- **Type:** New features
+- **Version number:** requested as "1.2". Written as 1.20 because Windows and deployment tools read 1.2 as older than 1.14
+
+### New: Links tab
+
+- 14 portals in four groups:
+  - **Microsoft 365:** M365 Admin, Entra, PIM, Intune, Exchange, Teams, Security, Purview, Azure
+  - **Hardware:** HP Support, Lenovo Support, Dell TechDirect
+  - **Printer Management:** Lexmark Cloud
+  - **Remote Support:** TeamViewer
+- Links open through Windows Explorer, so the browser does not start with the app's administrator rights
+- Only `https` addresses are opened. They are fixed in `MainWindow.xaml`, and nothing is added to them
+
+### New: Health Dashboard (Remote PC tab)
+
+- One click checks BitLocker, Defender, Windows updates, pending reboot, disk health, free space, uptime and
+  certificates. It is read-only
+- **One PC:** a tile for each check, worst first, with the limit that decided its status
+- **Several PCs:** one row per PC, worst first. Select a PC to see its checks. Uses the existing Multiple targets box
+- A check that cannot be read shows **Unknown**, and a PC that cannot be reached shows **Not checked**. Neither counts as OK
+- A PC that is off is given up on after about 20 seconds
+- **Refresh** checks the PCs entered in the target boxes. **Export HTML** saves the dashboard
+- The panel header switches between **Health Dashboard** and **PowerShell Output**, on the Remote PC tab only
+- Limits are at the top of `Scripts\Remote\Get-RemoteHealth.ps1` and can be changed without a rebuild:
+
+| Check | Watch | Action |
+|---|---|---|
+| Defender signatures | 3 days old | 7 days old, or real-time protection off |
+| Windows updates | 30 days since the last | 40 days |
+| Free space on the system drive | under 15% | under 5% |
+| Uptime | 14 days | 30 days |
+| Next certificate expiry | 30 days | 7 days, or expired |
+| Pending reboot | waiting | |
+| BitLocker | still encrypting | off or suspended |
+| Disk health | | any failure predicted |
+
+### Changed
+
+- The Local PC button **Health Check** is now **SFC Scan**, which is what it runs. Older audit log entries keep the old name
+- Remote System buttons are in a new order: Health Dashboard, Software, System Info, Disk Usage, Processes
+- The target bar shows how many PCs are in the Multiple targets list
+- The **Connect** label is white, so it can be read on the blue button
+- **Reset Password** shows the old password date as "Previously set"
+
+### Fixed
+
+- **Dark theme:** the profile list, tick box, Multiple targets arrow, File menu icon and ribbon arrow now follow the theme
+- **Disable Account** erased the account's description. It now keeps it after the note, for example
+  `DISABLED 2026-12-25 by AdminToolKit | was: Finance Analyst`
+- **Disable Account** said the description was updated even when that failed. It now says so and why
+
+### New files
+
+`Models\HealthReport.cs`, `ViewModels\HealthDashboardViewModel.cs`, `Helpers\HealthHtml.cs`,
+`Views\Controls\HealthDashboardPanel.xaml` (and `.cs`), `Scripts\Remote\Get-RemoteHealth.ps1`
 
 ## 1.14 — Integrity audit fixes
 
